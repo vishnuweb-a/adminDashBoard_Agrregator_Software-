@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Admin Dashboard - Shipment Management Panel for tracking, updating, and managing all shipments.">
-  <title>Admin Dashboard — Shipment Management</title>
+  <meta name="description" content="Admin Dashboard - Shipment & User Management Panel with real-time tracking, user management, and live analytics.">
+  <title>Admin Dashboard — Shipment & User Management</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,20 +15,17 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-brand">
-      <div class="brand-icon">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-          <line x1="12" y1="22.08" x2="12" y2="12"/>
-        </svg>
-      </div>
-      <span class="brand-text">ShipAdmin</span>
+      <img src="./assets/image.png" alt="ShipBihar Logo" class="brand-logo">
     </div>
 
     <nav class="sidebar-nav">
       <a href="#" class="nav-item active" data-section="dashboard" id="nav-dashboard">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
         <span>Dashboard</span>
+      </a>
+      <a href="#" class="nav-item" data-section="users" id="nav-users">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Users</span>
       </a>
       <a href="#" class="nav-item" data-section="search" id="nav-search">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -61,7 +58,7 @@
     <button class="menu-toggle" id="menu-toggle" aria-label="Toggle menu">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
-    <span class="mobile-brand">ShipAdmin</span>
+    <img src="/logo.png" alt="ShipBihar Logo" class="mobile-brand-logo">
   </header>
 
   <!-- Main Content -->
@@ -70,25 +67,131 @@
     <!-- Toast Container -->
     <div class="toast-container" id="toast-container"></div>
 
-    <!-- ============ DASHBOARD SECTION ============ -->
+    <!-- ============ DASHBOARD SECTION (Real-Time) ============ -->
     <section class="section active" id="section-dashboard">
       <div class="section-header">
-        <h1>All Shipments</h1>
-        <p class="section-subtitle">Overview of every parcel in the system</p>
+        <div class="section-header-row">
+          <div>
+            <h1>Dashboard</h1>
+            <p class="section-subtitle">Real-time overview of shipments & users</p>
+          </div>
+          <div class="live-indicator" id="live-indicator">
+            <span class="live-dot"></span>
+            <span class="live-text">Connecting…</span>
+          </div>
+        </div>
       </div>
-      <div class="toolbar">
-        <button class="btn btn-primary" id="btn-refresh-all" onclick="loadAllShipments()">
+
+      <!-- Stat Cards -->
+      <div class="stats-grid" id="stats-grid">
+        <div class="stat-card stat-total">
+          <div class="stat-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          </div>
+          <div class="stat-info">
+            <span class="stat-value" id="stat-total">0</span>
+            <span class="stat-label">Total Shipments</span>
+          </div>
+        </div>
+        <div class="stat-card stat-booked">
+          <div class="stat-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </div>
+          <div class="stat-info">
+            <span class="stat-value" id="stat-booked">0</span>
+            <span class="stat-label">Booked</span>
+          </div>
+        </div>
+        <div class="stat-card stat-transit">
+          <div class="stat-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+          </div>
+          <div class="stat-info">
+            <span class="stat-value" id="stat-transit">0</span>
+            <span class="stat-label">In Transit</span>
+          </div>
+        </div>
+        <div class="stat-card stat-delivered">
+          <div class="stat-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="stat-info">
+            <span class="stat-value" id="stat-delivered">0</span>
+            <span class="stat-label">Delivered</span>
+          </div>
+        </div>
+        <div class="stat-card stat-pending">
+          <div class="stat-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div class="stat-info">
+            <span class="stat-value" id="stat-pending">0</span>
+            <span class="stat-label">Payment Pending</span>
+          </div>
+        </div>
+        <div class="stat-card stat-users">
+          <div class="stat-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <div class="stat-info">
+            <span class="stat-value" id="stat-users">0</span>
+            <span class="stat-label">Total Users</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Shipments -->
+      <div class="dashboard-section-header">
+        <h2>Recent Shipments</h2>
+        <button class="btn btn-primary btn-sm" id="btn-refresh-all" onclick="loadAllShipments()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           Refresh
         </button>
-        <span class="badge" id="total-count">0 shipments</span>
       </div>
       <div class="table-wrap" id="all-shipments-table">
         <div class="empty-state">
           <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <p>Click <strong>Refresh</strong> to load shipments</p>
+          <p>Connecting to live feed…</p>
         </div>
       </div>
+    </section>
+
+    <!-- ============ USERS SECTION ============ -->
+    <section class="section" id="section-users">
+      <div class="section-header">
+        <h1>User Management</h1>
+        <p class="section-subtitle">Search, view, block, and manage portal users</p>
+      </div>
+
+      <!-- Search & Toolbar -->
+      <div class="form-card">
+        <div class="input-group">
+          <label for="input-user-search">Search Users</label>
+          <div class="input-row">
+            <input type="text" id="input-user-search" placeholder="Search by name, email, or phone number…" autocomplete="off">
+            <button class="btn btn-primary" id="btn-search-user" onclick="searchUsers()">Search</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btn-refresh-users" onclick="loadAllUsers()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Load All Users
+        </button>
+        <span class="badge" id="user-count">0 users</span>
+      </div>
+
+      <!-- Users Table -->
+      <div class="table-wrap" id="users-table">
+        <div class="empty-state">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+          <p>Click <strong>Load All Users</strong> to view users</p>
+        </div>
+      </div>
+
+      <!-- User Detail Panel (shown inline when viewing user details) -->
+      <div class="result-area" id="user-detail-panel"></div>
     </section>
 
     <!-- ============ SEARCH SECTION ============ -->
@@ -209,6 +312,22 @@
       </div>
       <div class="result-area" id="tracking-update-result"></div>
     </section>
+
+    <!-- ============ CONFIRMATION MODAL ============ -->
+    <div class="modal-overlay" id="modal-overlay">
+      <div class="modal-card" id="modal-card">
+        <h3 class="modal-title" id="modal-title">Confirm Action</h3>
+        <p class="modal-body" id="modal-body">Are you sure?</p>
+        <div class="modal-input-wrap" id="modal-input-wrap" style="display:none;">
+          <label for="modal-input">Reason</label>
+          <input type="text" id="modal-input" placeholder="Enter reason…">
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-cancel" id="modal-cancel" onclick="closeModal()">Cancel</button>
+          <button class="btn btn-danger" id="modal-confirm">Confirm</button>
+        </div>
+      </div>
+    </div>
 
   </main>
 

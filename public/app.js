@@ -1,9 +1,10 @@
 /* ============================================
    ShipAdmin — Frontend Logic
-   Connects to backend at /api/data/*
+   WebSocket real-time dashboard + User management
    ============================================ */
 
 const API = '/api/data';
+const USER_API = '/api/portalUser';
 
 // ── Navigation ─────────────────────────────────
 document.querySelectorAll('.nav-item').forEach(item => {
@@ -83,8 +84,123 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+// ── Animated Counter ─────────────────────────────
+function animateCounter(elementId, targetValue) {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  const current = parseInt(el.textContent) || 0;
+  if (current === targetValue) return;
+
+  const duration = 600;
+  const startTime = performance.now();
+
+  function update(currentTime) {
+    const elapsed = currentTime - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    // Ease out cubic
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const value = Math.round(current + (targetValue - current) * eased);
+    el.textContent = value;
+    if (progress < 1) {
+      requestAnimationFrame(update);
+    }
+  }
+  requestAnimationFrame(update);
+}
+
+
+// ============================================
+//  WEBSOCKET — Real-Time Dashboard
+// ============================================
+
+let ws = null;
+let wsRetryCount = 0;
+const WS_MAX_RETRIES = 20;
+const WS_BASE_DELAY = 1000;
+
+function connectWebSocket() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${protocol}//${window.location.host}`;
+
+  ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    console.log('WebSocket connected');
+    wsRetryCount = 0;
+    updateLiveIndicator(true);
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'dashboard_stats') {
+        updateDashboard(data);
+      }
+    } catch (err) {
+      console.error('WS message parse error:', err);
+    }
+  };
+
+  ws.onclose = () => {
+    console.log('WebSocket disconnected');
+    updateLiveIndicator(false);
+    retryWebSocket();
+  };
+
+  ws.onerror = (err) => {
+    console.error('WebSocket error');
+    ws.close();
+  };
+}
+
+function retryWebSocket() {
+  if (wsRetryCount >= WS_MAX_RETRIES) {
+    console.log('Max WebSocket retries reached');
+    return;
+  }
+  const delay = WS_BASE_DELAY * Math.pow(1.5, wsRetryCount);
+  wsRetryCount++;
+  console.log(`Retrying WebSocket in ${Math.round(delay)}ms (attempt ${wsRetryCount})`);
+  setTimeout(connectWebSocket, delay);
+}
+
+function updateLiveIndicator(connected) {
+  const indicator = document.getElementById('live-indicator');
+  const text = indicator.querySelector('.live-text');
+  if (connected) {
+    indicator.classList.add('connected');
+    indicator.classList.remove('disconnected');
+    text.textContent = 'Live';
+  } else {
+    indicator.classList.remove('connected');
+    indicator.classList.add('disconnected');
+    text.textContent = 'Reconnecting…';
+  }
+}
+
+function updateDashboard(data) {
+  const { stats, recentShipments } = data;
+
+  // Update stat cards with animation
+  animateCounter('stat-total', stats.totalShipments);
+  animateCounter('stat-booked', stats.booked);
+  animateCounter('stat-transit', stats.inTransit);
+  animateCounter('stat-delivered', stats.delivered);
+  animateCounter('stat-pending', stats.paymentPending);
+  animateCounter('stat-users', stats.totalUsers);
+
+  // Update recent shipments table
+  if (recentShipments && recentShipments.length > 0) {
+    buildShipmentTable(recentShipments, 'all-shipments-table', true);
+  }
+}
+
+// Connect on page load
+connectWebSocket();
+
+
 // ── Build Shipment Table ────────────────────────
-function buildShipmentTable(shipments, containerId) {
+function buildShipmentTable(shipments, containerId, isLive = false) {
   const container = document.getElementById(containerId);
   if (!shipments || shipments.length === 0) {
     container.innerHTML = `
@@ -113,10 +229,11 @@ function buildShipmentTable(shipments, containerId) {
     </thead>
     <tbody>`;
 
-  shipments.forEach(s => {
+  shipments.forEach((s, i) => {
     const senderName = s.sender?.name || '—';
     const receiverName = s.receiver?.name || '—';
-    html += `<tr>
+    const highlight = isLive && i === 0 ? ' class="row-highlight"' : '';
+    html += `<tr${highlight}>
       <td title="${s._id}">${shortId(s._id)}</td>
       <td>${escapeHtml(s.awb)}</td>
       <td>${escapeHtml(s.courierPartner)}</td>
@@ -203,10 +320,10 @@ function quickViewTracking(id) {
 }
 
 // ============================================
-//  API CALLS
+//  SHIPMENT API CALLS
 // ============================================
 
-// 1) Load All Shipments
+// 1) Load All Shipments (REST fallback)
 async function loadAllShipments() {
   const btn = document.getElementById('btn-refresh-all');
   btn.disabled = true;
@@ -218,11 +335,9 @@ async function loadAllShipments() {
     if (res.ok) {
       const shipments = data.response;
       buildShipmentTable(shipments, 'all-shipments-table');
-      document.getElementById('total-count').textContent = `${shipments.length} shipment${shipments.length !== 1 ? 's' : ''}`;
       showToast(`Loaded ${shipments.length} shipments`, 'success');
     } else {
       showToast(data.response || 'Failed to load shipments', 'error');
-      document.getElementById('total-count').textContent = '0 shipments';
     }
   } catch (err) {
     showToast('Network error — is the server running?', 'error');
@@ -335,7 +450,6 @@ async function viewTracking() {
     const data = await res.json();
     if (res.ok && data.response) {
       const t = data.response;
-      // The backend returns tracking[1] which is a single tracking entry
       const resultEl = document.getElementById('tracking-view-result');
 
       if (typeof t === 'object' && t !== null) {
@@ -423,10 +537,365 @@ async function updateTracking() {
   }
 }
 
-// ── Keyboard shortcut: Enter to submit ──────────
+
+// ============================================
+//  USER MANAGEMENT API CALLS
+// ============================================
+
+// Build Users Table
+function buildUsersTable(users) {
+  const container = document.getElementById('users-table');
+  if (!users || users.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+        <p>No users found</p>
+      </div>`;
+    return;
+  }
+
+  document.getElementById('user-count').textContent = `${users.length} user${users.length !== 1 ? 's' : ''}`;
+
+  let html = `<table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Email</th>
+        <th>Phone</th>
+        <th>Status</th>
+        <th>Blocked</th>
+        <th>Joined</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>`;
+
+  users.forEach(u => {
+    const blockedBadge = u.isBlocked
+      ? '<span class="user-badge blocked">Blocked</span>'
+      : '<span class="user-badge active">Active</span>';
+    const statusBadge = u.status === 'verified'
+      ? '<span class="user-badge verified">Verified</span>'
+      : '<span class="user-badge unverified">Unverified</span>';
+
+    html += `<tr>
+      <td>${escapeHtml(u.name)}</td>
+      <td>${escapeHtml(u.email)}</td>
+      <td>${escapeHtml(String(u.phoneNumber))}</td>
+      <td>${statusBadge}</td>
+      <td>${blockedBadge}</td>
+      <td>${formatDate(u.createdAt)}</td>
+      <td>
+        <div class="table-actions">
+          ${u.isBlocked
+            ? `<button class="btn-icon btn-icon-success" title="Unblock user" onclick="confirmUnblockUser('${u.phoneNumber}')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 11V7a5 5 0 0 1 9.9-1"/><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/></svg>
+              </button>`
+            : `<button class="btn-icon btn-icon-warn" title="Block user" onclick="promptBlockUser('${u.phoneNumber}')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              </button>`
+          }
+          <button class="btn-icon" title="View shipments" onclick="viewUserShipments('${u.phoneNumber}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          </button>
+          <button class="btn-icon" title="View wallet" onclick="viewUserWallet('${u.phoneNumber}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+          </button>
+          <button class="btn-icon btn-icon-danger" title="Delete user" onclick="confirmDeleteUser('${u.phoneNumber}', '${escapeHtml(u.name)}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
+      </td>
+    </tr>`;
+  });
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+// Load all users
+async function loadAllUsers() {
+  const btn = document.getElementById('btn-refresh-users');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Loading…';
+
+  try {
+    const res = await fetch(`${USER_API}/getAllPortalUsers`);
+    const data = await res.json();
+    if (res.ok && data.success) {
+      buildUsersTable(data.users);
+      showToast(`Loaded ${data.totalUsers} users`, 'success');
+    } else {
+      showToast(data.response || 'Failed to load users', 'error');
+    }
+  } catch (err) {
+    showToast('Network error', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Load All Users`;
+  }
+}
+
+// Search users
+async function searchUsers() {
+  const query = document.getElementById('input-user-search').value.trim();
+  if (!query) return showToast('Please enter a search term', 'error');
+
+  const btn = document.getElementById('btn-search-user');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try {
+    const res = await fetch(`${USER_API}/searchPortalUser?query=${encodeURIComponent(query)}`);
+    const data = await res.json();
+    if (res.ok && data.response) {
+      buildUsersTable(data.response);
+      showToast(`Found ${data.response.length} user(s)`, 'success');
+    } else {
+      showToast(data.response || 'No users found', 'error');
+    }
+  } catch (err) {
+    showToast('Network error', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Search';
+  }
+}
+
+// View user shipments
+async function viewUserShipments(phone) {
+  const panel = document.getElementById('user-detail-panel');
+  panel.innerHTML = '<div class="detail-card"><h3>Loading shipments…</h3><span class="spinner spinner-dark"></span></div>';
+
+  try {
+    const res = await fetch(`${USER_API}/userShipment/${encodeURIComponent(phone)}`);
+    const data = await res.json();
+    if (res.ok && data.response) {
+      const shipments = data.response;
+      if (shipments.length === 0) {
+        panel.innerHTML = `
+          <div class="detail-card">
+            <h3>Shipments for ${phone}</h3>
+            <p class="text-muted">No shipments found for this user.</p>
+          </div>`;
+        return;
+      }
+
+      let html = `<div class="detail-card">
+        <div class="detail-card-header">
+          <h3>Shipments for ${phone}</h3>
+          <button class="btn-icon" title="Close" onclick="document.getElementById('user-detail-panel').innerHTML=''">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="user-shipments-scroll">`;
+
+      shipments.forEach(s => {
+        html += `
+          <div class="mini-shipment-card">
+            <div class="mini-shipment-row">
+              <span class="detail-label">AWB</span>
+              <span class="detail-value">${escapeHtml(s.awb)}</span>
+            </div>
+            <div class="mini-shipment-row">
+              <span class="detail-label">Courier</span>
+              <span class="detail-value">${escapeHtml(s.courierPartner)}</span>
+            </div>
+            <div class="mini-shipment-row">
+              <span class="detail-label">Price</span>
+              <span class="detail-value">₹${s.price ?? '—'}</span>
+            </div>
+            <div class="mini-shipment-row">
+              <span class="detail-label">Status</span>
+              <span class="detail-value">${statusTag(s.shipmentStatus)}</span>
+            </div>
+            <div class="mini-shipment-row">
+              <span class="detail-label">Payment</span>
+              <span class="detail-value">${statusTag(s.paymentStatus)}</span>
+            </div>
+            <div class="mini-shipment-row">
+              <span class="detail-label">Date</span>
+              <span class="detail-value">${formatDate(s.createdAt)}</span>
+            </div>
+          </div>`;
+      });
+
+      html += '</div></div>';
+      panel.innerHTML = html;
+      showToast(`Found ${shipments.length} shipment(s)`, 'success');
+    } else {
+      panel.innerHTML = '';
+      showToast(data.response || 'No shipments found', 'error');
+    }
+  } catch (err) {
+    panel.innerHTML = '';
+    showToast('Network error', 'error');
+  }
+}
+
+// View user wallet
+async function viewUserWallet(phone) {
+  const panel = document.getElementById('user-detail-panel');
+  panel.innerHTML = '<div class="detail-card"><h3>Loading wallet…</h3><span class="spinner spinner-dark"></span></div>';
+
+  try {
+    const res = await fetch(`${USER_API}/userWallet/${encodeURIComponent(phone)}`);
+    const data = await res.json();
+    if (res.ok && data.wallet) {
+      const w = data.wallet;
+      panel.innerHTML = `
+        <div class="detail-card">
+          <div class="detail-card-header">
+            <h3>Wallet — ${phone}</h3>
+            <button class="btn-icon" title="Close" onclick="document.getElementById('user-detail-panel').innerHTML=''">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="wallet-display">
+            <div class="wallet-balance">
+              <span class="wallet-currency">${escapeHtml(w.currency || 'INR')}</span>
+              <span class="wallet-amount">${w.balance?.toLocaleString('en-IN') ?? '0'}</span>
+            </div>
+          </div>
+          <div class="detail-grid" style="margin-top:16px;">
+            <div class="detail-item"><span class="detail-label">Wallet ID</span><span class="detail-value">${w._id}</span></div>
+            <div class="detail-item"><span class="detail-label">User ID</span><span class="detail-value">${w.userId}</span></div>
+          </div>
+        </div>`;
+      showToast('Wallet loaded', 'success');
+    } else {
+      panel.innerHTML = `
+        <div class="detail-card">
+          <h3>Wallet — ${phone}</h3>
+          <p class="text-muted">${data.response || 'Wallet not found'}</p>
+        </div>`;
+    }
+  } catch (err) {
+    panel.innerHTML = '';
+    showToast('Network error', 'error');
+  }
+}
+
+
+// ============================================
+//  MODAL — Confirmation Dialogs
+// ============================================
+
+let modalCallback = null;
+
+function openModal(title, body, showInput, onConfirm) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').textContent = body;
+  const inputWrap = document.getElementById('modal-input-wrap');
+  const input = document.getElementById('modal-input');
+  inputWrap.style.display = showInput ? 'block' : 'none';
+  input.value = '';
+  document.getElementById('modal-overlay').classList.add('show');
+
+  modalCallback = onConfirm;
+  document.getElementById('modal-confirm').onclick = () => {
+    const val = input.value.trim();
+    closeModal();
+    if (modalCallback) modalCallback(val);
+  };
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('show');
+  modalCallback = null;
+}
+
+// Close modal on overlay click
+document.getElementById('modal-overlay').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeModal();
+});
+
+// Block user with reason
+function promptBlockUser(phone) {
+  openModal(
+    'Block User',
+    `Are you sure you want to block user ${phone}?`,
+    true,
+    async (reason) => {
+      try {
+        const res = await fetch(`${USER_API}/blockPortalUser/${encodeURIComponent(phone)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: reason || 'Blocked by admin' })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          showToast(`User ${phone} blocked`, 'success');
+          loadAllUsers();
+        } else {
+          showToast(data.response || 'Failed to block user', 'error');
+        }
+      } catch (err) {
+        showToast('Network error', 'error');
+      }
+    }
+  );
+}
+
+// Unblock user
+function confirmUnblockUser(phone) {
+  openModal(
+    'Unblock User',
+    `Are you sure you want to unblock user ${phone}?`,
+    false,
+    async () => {
+      try {
+        const res = await fetch(`${USER_API}/unBlockPortalUser/${encodeURIComponent(phone)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json();
+        if (res.ok) {
+          showToast(`User ${phone} unblocked`, 'success');
+          loadAllUsers();
+        } else {
+          showToast(data.response || 'Failed to unblock user', 'error');
+        }
+      } catch (err) {
+        showToast('Network error', 'error');
+      }
+    }
+  );
+}
+
+// Delete user
+function confirmDeleteUser(phone, name) {
+  openModal(
+    'Delete User',
+    `Are you sure you want to permanently delete user "${name}" (${phone})? This cannot be undone.`,
+    false,
+    async () => {
+      try {
+        const res = await fetch(`${USER_API}/deletePortalUser/${encodeURIComponent(phone)}`, {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (res.ok) {
+          showToast(`User ${phone} deleted`, 'success');
+          loadAllUsers();
+        } else {
+          showToast(data.response || 'Failed to delete user', 'error');
+        }
+      } catch (err) {
+        showToast('Network error', 'error');
+      }
+    }
+  );
+}
+
+
+// ── Keyboard shortcuts ──────────────────────────
 document.getElementById('input-awb').addEventListener('keydown', e => {
   if (e.key === 'Enter') searchByAwb();
 });
 document.getElementById('input-track-view-id').addEventListener('keydown', e => {
   if (e.key === 'Enter') viewTracking();
+});
+document.getElementById('input-user-search').addEventListener('keydown', e => {
+  if (e.key === 'Enter') searchUsers();
 });
